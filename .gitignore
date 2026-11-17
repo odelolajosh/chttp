@@ -1,0 +1,14 @@
+# Build outputs (see `make clean`)
+/server
+/client
+/test_*
+*.dSYM/
+*.o
+*.a
+*.out
+
+# macOS
+.DS_Store
+
+# Personal scratch notes
+/note.md
