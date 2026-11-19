@@ -50,3 +50,19 @@ const char *http_status_reason(http_status s)
 	}
 	return "Unknown";
 }
+
+/* ---- Public API (chttp.h) ---------------------------------------------- */
+
+const char *http_strerror(int err)
+{
+	/* TODO(SPEC 4): one message per HTTP_ERR_* code. */
+	(void)err;
+	return "unknown error (http_strerror not implemented)";
+}
+
+const char *http_status_text(int status)
+{
+	/* TODO(SPEC 4, 7 step 3): cover all common codes, then fall back to
+	 * the class text ("Client Error" for 4xx, ...). */
+	return http_status_reason(status);
+}

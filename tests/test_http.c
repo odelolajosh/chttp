@@ -8,12 +8,12 @@
 #include "test.h"
 
 /* ------------------------------------------------------------------------ */
-/* http_request                                                             */
+/* http_parsed_request                                                             */
 /* ------------------------------------------------------------------------ */
 
 static void test_http_request_CreateAndFree(void)
 {
-	http_request *req = http_request_new();
+	http_parsed_request *req = http_request_new();
 	CHECK(req != NULL);
 
 	http_request_free(req);
@@ -25,7 +25,7 @@ int main(void)
 {
 	printf("== HTTP Tests ==\n");
 
-	SECTION("http_request");
+	SECTION("http_parsed_request");
 	RUN(test_http_request_CreateAndFree);
 
 	printf("\n%d/%d passed\n", tests_run - tests_failed, tests_run);

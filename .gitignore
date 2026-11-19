@@ -1,4 +1,5 @@
 # Build outputs (see `make clean`)
+/build/
 /server
 /client
 /test_*

@@ -82,7 +82,7 @@ void http_response_free(http_response *res)
 
 // RESPONSE SETTERS
 
-void http_response_set_status(http_response *res, http_status s)
+void http_response_set_status(http_response *res, int s)
 {
 	res->status = s;
 }
@@ -102,7 +102,7 @@ int http_response_set_header(http_response *res, const char *name, const char *v
 
 	n = (http_slice) { res->hdr_store + res->hdr_used, n_len };
 	v = (http_slice) { res->hdr_store + res->hdr_used + n_len, v_len };
-	if (http_headers_add(&res->headers, n, v) != HTTP_PARSE_OK)
+	if (http_header_add(&res->headers, n, v) != HTTP_PARSE_OK)
 		return 0;
 
 	res->hdr_used += n_len + v_len;
@@ -138,7 +138,7 @@ void http_response_reset(http_response *res)
 	res->body = (http_slice){0};
 }
 
-int http_response_write(http_response *res, int fd)
+int http_response_send(http_response *res, int fd)
 {
 	writer w = { .fd = fd };
 	char line[64];
@@ -152,7 +152,7 @@ int http_response_write(http_response *res, int fd)
 		http_header h = res->headers.items[i];
 
 		// skip content length
-		if (http_slice_eq_ci(h.name, "Content-Length"))
+		if (http_slice_eq_str_ci(h.name, "Content-Length"))
 			continue;
 
 		w_put(&w, h.name.p, h.name.len);
@@ -167,4 +167,45 @@ int http_response_write(http_response *res, int fd)
 	w_flush(&w);
 
 	return w.err ? -1 : 0;
+}
+
+/* ---- Public API (chttp.h): not implemented yet ------------------------- */
+/* TODO(SPEC 7 step 3): set_header should replace existing values,
+ * and set_body goes away in favor of the appending http_response_write.
+ * TODO(SPEC 7 step 4): move the buffered writer above into src/io.c. */
+
+int http_response_add_header(http_response *w, const char *name, const char *value)
+{
+	/* TODO(SPEC 5.3): validate, then append without replacing. */
+	(void)w;
+	(void)name;
+	(void)value;
+	return 0;
+}
+
+int http_response_write(http_response *w, const void *data, size_t len)
+{
+	/* TODO(SPEC 5.3): append to the body, growing body_buf geometrically,
+	 * capped at HTTP_MAX_RESPONSE_BODY. */
+	(void)w;
+	(void)data;
+	(void)len;
+	return 0;
+}
+
+int http_response_printf(http_response *w, const char *fmt, ...)
+{
+	/* TODO(SPEC 5.3): format with vsnprintf, then http_response_write. */
+	(void)w;
+	(void)fmt;
+	return 0;
+}
+
+void http_error(http_response *w, int status, const char *msg)
+{
+	/* TODO(SPEC 5.3): discard the body, set status and
+	 * Content-Type: text/plain; charset=utf-8, write msg + "\n". */
+	(void)w;
+	(void)status;
+	(void)msg;
 }

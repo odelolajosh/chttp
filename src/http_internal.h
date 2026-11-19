@@ -1,0 +1,64 @@
+#ifndef HTTP_INTERNALS_H
+#define HTTP_INTERNALS_H
+
+#include <ctype.h>
+#include <stdint.h>
+#include "http.h"
+
+// Headers
+http_parse_status http_header_add(http_headers *h, http_slice name, http_slice value);
+
+// Enums
+http_method http_method_from_slice(http_slice s);
+http_method http_method_make(const uint8_t *buf, size_t buflen, size_t off, size_t len);
+const char *http_status_reason(http_status s);
+
+// Parser (tests/test_parser.c specifies the exact behavior)
+//
+// Layer 1 functions take one complete line WITHOUT its CRLF. On a
+// non-OK return, their outputs are unspecified.
+
+/* Read position over a complete message head: [p, end). */
+typedef struct {
+	const uint8_t *p;
+	const uint8_t *end;
+} http_cursor;
+
+/* Body framed by connection close (responses only). See http_body_length. */
+#define HTTP_BODY_UNTIL_CLOSE SIZE_MAX
+
+/* Strict decimal: digits only, non-empty, no overflow. 1 on success. */
+int parse_size_t(const http_slice s, size_t *ul);
+
+/* "method SP target SP version": single spaces, method a token,
+ * target non-empty, version exactly "HTTP/" DIGIT "." DIGIT. */
+http_parse_status http_parse_request_line(http_slice line, http_slice *method,
+                                          http_slice *target, http_slice *version);
+
+/* "version SP 3DIGIT [SP reason]": status 100-599, reason may be empty. */
+http_parse_status http_parse_status_line(http_slice line, http_slice *version,
+                                         int *status, http_slice *reason);
+
+/* "name:value": name a token directly followed by ':', value trimmed of
+ * SP/HTAB at both ends and free of control characters except HTAB. */
+http_parse_status http_parse_field_line(http_slice line, http_header *out);
+
+/* Parse CRLF-terminated field lines from c, appending to h, up to and
+ * including the empty line that ends the head; c->p is left after it. */
+http_parse_status http_parse_fields(http_cursor *c, http_headers *h);
+
+/* Split at the first '?'. query is empty if there is none. */
+void http_split_target(http_slice target, http_slice *path, http_slice *query);
+
+/* Body length from the framing headers. Requests without Content-Length
+ * have no body (0); responses without it get HTTP_BODY_UNTIL_CLOSE.
+ * Status-code and HEAD rules are the caller's job (http_response_parse). */
+http_parse_status http_body_length(const http_headers *h, int is_request, size_t *len);
+
+// Utilities
+int ascii_tolower(int c);
+
+// Slices
+int http_slice_make(http_slice *out, const uint8_t *buf, size_t buflen, size_t off, size_t len);
+
+#endif

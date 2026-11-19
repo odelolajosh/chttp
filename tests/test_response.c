@@ -10,7 +10,7 @@
 
 /* Write res into a pipe and read back everything that came out.
  * The pipe buffer (16 KiB+) is larger than any response used here, so
- * http_response_write can finish before we start reading. */
+ * http_response_send can finish before we start reading. */
 static http_slice write_to_buf(http_response *res, uint8_t *out, size_t cap, int *rc)
 {
 	int p[2];
@@ -22,7 +22,7 @@ static http_slice write_to_buf(http_response *res, uint8_t *out, size_t cap, int
 		return (http_slice){0};
 	}
 
-	*rc = http_response_write(res, p[1]);
+	*rc = http_response_send(res, p[1]);
 	close(p[1]);
 
 	while (n < cap && (r = read(p[0], out + n, cap - n)) > 0)
@@ -42,7 +42,7 @@ static void http_response_set_header_SetsHeaders(void)
 	http_response *res = http_response_new();
 	http_response_set_header(res, "A", "Apple");
 
-	s = (http_slice *) http_headers_get(&res->headers, "A");
+	s = (http_slice *) http_header_get(&res->headers, "A");
 	CHECK(s != NULL);
 	CHECK_SLICE(*s, "Apple");
 
@@ -50,10 +50,10 @@ static void http_response_set_header_SetsHeaders(void)
 }
 
 /* ------------------------------------------------------------------------ */
-/* http_response_write                                                      */
+/* http_response_send                                                      */
 /* ------------------------------------------------------------------------ */
 
-static void test_http_response_write_WritesStatusHeadersAndBody(void)
+static void test_http_response_send_WritesStatusHeadersAndBody(void)
 {
 	uint8_t buf[512];
 	int rc;
@@ -79,7 +79,7 @@ static void test_http_response_write_WritesStatusHeadersAndBody(void)
 	http_response_free(res);
 }
 
-static void test_http_response_write_ReplacesUserContentLength(void)
+static void test_http_response_send_ReplacesUserContentLength(void)
 {
 	uint8_t buf[512];
 	int rc;
@@ -102,7 +102,7 @@ static void test_http_response_write_ReplacesUserContentLength(void)
 	http_response_free(res);
 }
 
-static void test_http_response_write_BodyLargerThanWriteBuffer(void)
+static void test_http_response_send_BodyLargerThanWriteBuffer(void)
 {
 	/* The writer buffers 1 KiB at a time; 3000 bytes forces several
 	 * flushes, including one that splits the body mid-buffer. */
@@ -130,13 +130,13 @@ static void test_http_response_write_BodyLargerThanWriteBuffer(void)
 	http_response_free(res);
 }
 
-static void test_http_response_write_ReturnsErrorOnBadFd(void)
+static void test_http_response_send_ReturnsErrorOnBadFd(void)
 {
 	http_response *res = http_response_new();
 
 	CHECK_NOT_NULL(res);
 	CHECK(http_response_set_body(res, (const uint8_t *)"x", 1));
-	CHECK_INT(http_response_write(res, -1), -1);
+	CHECK_INT(http_response_send(res, -1), -1);
 
 	http_response_free(res);
 }
@@ -150,11 +150,11 @@ int main(void)
 	SECTION("http_response_set_header");
 	RUN(http_response_set_header_SetsHeaders);
 
-	SECTION("http_response_write");
-	RUN(test_http_response_write_WritesStatusHeadersAndBody);
-	RUN(test_http_response_write_ReplacesUserContentLength);
-	RUN(test_http_response_write_BodyLargerThanWriteBuffer);
-	RUN(test_http_response_write_ReturnsErrorOnBadFd);
+	SECTION("http_response_send");
+	RUN(test_http_response_send_WritesStatusHeadersAndBody);
+	RUN(test_http_response_send_ReplacesUserContentLength);
+	RUN(test_http_response_send_BodyLargerThanWriteBuffer);
+	RUN(test_http_response_send_ReturnsErrorOnBadFd);
 
 	return TEST_SUMMARY();
 }

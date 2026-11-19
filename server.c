@@ -54,7 +54,7 @@ in_port_t get_in_port(struct sockaddr *sa)
 }
 
 static void handle_connection(int fd);
-static int handle_request(int fd, const http_request *req, int close_after);
+static int handle_request(int fd, const http_parsed_request *req, int close_after);
 static void send_error(int fd, http_status status);
 
 int main(int argc, char **argv)
@@ -191,7 +191,7 @@ int main(int argc, char **argv)
   }
 }
 
-#define CONN_BUF_SIZE (HTTP_MAX_HEADER_BYTES + HTTP_MAX_BODY_BYTES)
+#define CONN_BUF_SIZE (HTTP_MAX_HEADER_BYTES + HTTP_MAX_REQUEST_BODY)
 #define MAX_REQUEST_PER_CONN 100
 #define IDLE_TIMEOUT_SEC 10
 
@@ -230,9 +230,9 @@ static void conn_consume(conn *c, size_t n)
 	c->used -= n;
 }
 
-static int wants_close(const http_request *req)
+static int wants_close(const http_parsed_request *req)
 {
-	const http_slice *v = http_headers_get(&req->headers, "Connection");
+	const http_slice *v = http_header_get(&req->headers, "Connection");
 
 	if (v && http_slice_eq_ci(*v, "close"))
 		return 1;
@@ -247,7 +247,7 @@ static void handle_connection(int fd)
 		.fd = fd,
 		.buf = malloc(CONN_BUF_SIZE)
 	};
-	http_request *req  = http_request_new();
+	http_parsed_request *req  = http_request_new();
 
 	if (!c.buf || !req)
 		goto out;
@@ -299,7 +299,7 @@ out:
 	close(fd);
 }
 
-static int handle_request(int fd, const http_request *req, int close_after)
+static int handle_request(int fd, const http_parsed_request *req, int close_after)
 {
 	(void)req;
 
@@ -313,7 +313,7 @@ static int handle_request(int fd, const http_request *req, int close_after)
 		http_response_set_header(res, "Connection", "close");
 	http_response_set_body(res, (const uint8_t *)"hello\n", 6);
 
-	int ok = http_response_write(res, fd) >= 0;
+	int ok = http_response_send(res, fd) >= 0;
 	http_response_free(res);
 	return ok;
 }
@@ -327,6 +327,6 @@ static void send_error(int fd, http_status status)
 	/* Every caller closes the connection after an error. */
 	http_response_set_header(res, "Connection", "close");
 
-	http_response_write(res, fd);
+	http_response_send(res, fd);
 	http_response_free(res);
 }
