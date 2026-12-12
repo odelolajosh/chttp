@@ -1,211 +1,285 @@
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 #include "http.h"
 #include "http_internal.h"
-#include <errno.h>
-
-//// BUFFER WRITER
-
-#define WRITE_BUF_CAP (1 << 10)
-
-typedef struct {
-	int fd;
-	int err;
-	size_t len;
-	uint8_t buf[WRITE_BUF_CAP];
-} writer;
-
-static int write_all(int fd, const uint8_t *p, size_t len)
-{
-	while (len > 0)
-	{
-		ssize_t w = write(fd, p, len);
-		if (w < 0)
-		{
-			if (errno == EINTR)
-				continue;
-			return -1;
-		}
-
-		p += w;
-		len -= (size_t) w;
-	}
-
-	return 0;
-}
-
-static void w_flush(writer *w)
-{
-	if (!w->err && w->len > 0 && write_all(w->fd, w->buf, w->len) < 0)
-		w->err = 1;
-	w->len = 0;
-}
-
-static void w_put(writer *w, const void *src, size_t n)
-{
-	const uint8_t *s = src;
-
-	while (n > 0 && !w->err)
-	{
-		size_t k = sizeof w->buf - w->len;
-		if (k > n)
-			k = n;
-
-		memcpy(w->buf + w->len, s, k);
-		w->len += k;
-		s += k;
-		n -= k;
-
-		if (w->len == sizeof w->buf)
-			w_flush(w);
-	}
-}
-
-// RESPONSE LIFECYCLE
-
 
 http_response *http_response_new(void)
 {
-	http_response *res = calloc(1, sizeof(http_response));
-	if (res)
-		res->status = HTTP_STATUS_OK;
-	return res;
+	http_response *w = calloc(1, sizeof(http_response));
+	if (!w) return NULL;
+
+	http_response_reset(w);
+	return w;
 }
 
-void http_response_free(http_response *res)
+void http_response_reset(http_response *w)
 {
-	free(res->body_buf);
-	free(res);
+	if (!w) return;
+
+	w->omit_body = 0;
+	w->status = HTTP_STATUS_OK;
+	w->write_err = HTTP_OK;
+	w->headers.count = 0;
+	w->header_used = 0;
+	w->body = (http_slice){0};
 }
 
-// RESPONSE SETTERS
-
-void http_response_set_status(http_response *res, int s)
+void http_response_free(http_response *w)
 {
-	res->status = s;
+	if (!w) return;
+	free(w->body_buf);
+	free(w);
 }
 
-int http_response_set_header(http_response *res, const char *name, const char *value)
+static int send_status_line_and_headers(const http_response *w, http_writer *wr)
 {
-	http_slice n, v;
-	size_t n_len = strlen(name);
-	size_t v_len = strlen(value);
-	if (n_len + v_len > sizeof res->hdr_store - res->hdr_used)
-		return 0;
-
-	// TODO: validate header name and value
-
-	memcpy(res->hdr_store + res->hdr_used, name, n_len);
-	memcpy(res->hdr_store + res->hdr_used + n_len, value, v_len);
-
-	n = (http_slice) { res->hdr_store + res->hdr_used, n_len };
-	v = (http_slice) { res->hdr_store + res->hdr_used + n_len, v_len };
-	if (http_header_add(&res->headers, n, v) != HTTP_PARSE_OK)
-		return 0;
-
-	res->hdr_used += n_len + v_len;
-	return 1;
-}
-
-int http_response_set_body(http_response *res, const uint8_t *message, size_t len)
-{
-	if (len > HTTP_MAX_RESPONSE_BODY)
-		return 0;
-
-	if (len > res->body_cap)
-	{
-		uint8_t *p = realloc(res->body_buf, len);
-		if (!p) return 0;
-
-		res->body_buf = p;
-		res->body_cap = len;
-	}
-
-	if (len > 0)
-		memcpy(res->body_buf, message, len);
-
-	res->body = (http_slice) { len > 0 ? res->body_buf : NULL, len };
-	return 1;
-}
-
-void http_response_reset(http_response *res)
-{
-	res->status = HTTP_STATUS_OK;
-	res->headers.count = 0;
-	res->hdr_used = 0;
-	res->body = (http_slice){0};
-}
-
-int http_response_send(http_response *res, int fd)
-{
-	writer w = { .fd = fd };
 	char line[64];
 	int k;
+	int has_content_type = 0;
 
-	k = snprintf(line, sizeof line, "HTTP/1.1 %d %s\r\n", (int) res->status, http_status_reason(res->status));
-	w_put(&w, line, (size_t) k);
+	k = snprintf(line, sizeof line, "HTTP/1.1 %d %s\r\n", (int) w->status, http_status_reason(w->status));
+	http_writer_put(wr, line, (size_t) k);
 
-	for (size_t i = 0; i < res->headers.count; i++)
+	for (size_t i = 0; i < w->headers.count; i++)
 	{
-		http_header h = res->headers.items[i];
+		http_header h = w->headers.items[i];
 
 		// skip content length
 		if (http_slice_eq_str_ci(h.name, "Content-Length"))
 			continue;
 
-		w_put(&w, h.name.p, h.name.len);
-		w_put(&w, ": ", 2);
-		w_put(&w, h.value.p, h.value.len);
-		w_put(&w, "\r\n", 2);
+		if (!has_content_type)
+			has_content_type = http_slice_eq_str_ci(h.name, "Content-Type");
+
+		http_writer_put(wr, h.name.p, h.name.len);
+		http_writer_puts(wr, ": ");
+		http_writer_put(wr, h.value.p, h.value.len);
+		http_writer_puts(wr, "\r\n");
 	}
 
-	k = snprintf(line, sizeof line, "Content-Length: %zu\r\n\r\n", res->body.len);
-	w_put(&w, line, (size_t)k);
-	w_put(&w, res->body.p, res->body.len);
-	w_flush(&w);
+	k = snprintf(line, sizeof line, "Content-Length: %zu\r\n", w->body.len);
+	http_writer_put(wr, line, (size_t)k);
 
-	return w.err ? -1 : 0;
+	if (!has_content_type && w->body.len > 0)
+		http_writer_puts(wr, "Content-Type: text/plain; charset=utf-8\r\n");
+
+	http_writer_puts(wr, "\r\n");
+
+	return wr->failed ? HTTP_ERR_IO : HTTP_OK;
 }
 
-/* ---- Public API (chttp.h): not implemented yet ------------------------- */
-/* TODO(SPEC 7 step 3): set_header should replace existing values,
- * and set_body goes away in favor of the appending http_response_write.
- * TODO(SPEC 7 step 4): move the buffered writer above into src/io.c. */
+static int send_all(http_writer *wr, const uint8_t *data, size_t len)
+{
+	http_writer_put(wr, data, len);
+
+	return wr->failed ? HTTP_ERR_IO : HTTP_OK;
+}
+
+int http_response_send(http_response *w, int fd)
+{
+	http_writer wr;
+	int st;
+
+	// A handler write failed: replace the half-built response with a 500.
+	if (w->write_err != HTTP_OK)
+		http_error(w, HTTP_STATUS_INTERNAL_ERROR, "Internal Server Error");
+
+	http_writer_init(&wr, fd);
+
+	st = send_status_line_and_headers(w, &wr);
+
+	if (st == HTTP_OK && !w->omit_body)
+		st = send_all(&wr, w->body.p, w->body.len);
+
+	if (st == HTTP_OK)
+		st = http_writer_flush(&wr);
+
+	return st;
+}
+
+void http_response_set_status(http_response *w, int s)
+{
+	w->status = s;
+}
+
+int http_response_remove_header(http_response *w, const char *name)
+{
+	return http_header_remove(&w->headers, name);
+}
+
+static int header_input_sanitize(http_slice *name, http_slice *value)
+{
+	http_slice v = *value;
+
+	if (!is_token(*name))
+		return HTTP_ERR_INVALID;
+
+	v = trim_ows(v);
+	if (!is_field_value(v))
+		return HTTP_ERR_INVALID;
+
+	*value = v;
+
+	return HTTP_OK;
+}
+
+static int header_append(http_response *w, http_slice n, http_slice v)
+{
+	if (n.len + v.len > sizeof w->header_store - w->header_used)
+		return HTTP_ERR_TOO_LARGE;
+
+	if (http_slice_eq_str_ci(n, "Content-Length"))
+		return HTTP_OK;
+
+	memcpy(w->header_store + w->header_used, n.p, n.len);
+	memcpy(w->header_store + w->header_used + n.len, v.p, v.len);
+
+	n = (http_slice) { w->header_store + w->header_used, n.len };
+	v = (http_slice) { w->header_store + w->header_used + n.len, v.len };
+
+	if (http_header_add(&w->headers, n, v) != HTTP_PARSE_OK)
+		return HTTP_ERR_TOO_LARGE;
+
+	w->header_used += n.len + v.len;
+	return HTTP_OK;
+}
+
+int http_response_set_header(http_response *w, const char *name, const char *value)
+{
+	http_status st;
+	http_slice n = { (uint8_t *)name, strlen(name) };
+	http_slice v = { (uint8_t *)value, strlen(value) };
+
+	if ((st = header_input_sanitize(&n, &v)) != HTTP_OK)
+		return st;
+
+	http_header_remove(&w->headers, name);
+	return header_append(w, n, v);
+}
 
 int http_response_add_header(http_response *w, const char *name, const char *value)
 {
-	/* TODO(SPEC 5.3): validate, then append without replacing. */
-	(void)w;
-	(void)name;
-	(void)value;
-	return 0;
+	http_status st;
+	http_slice n = { (uint8_t *)name, strlen(name) };
+	http_slice v = { (uint8_t *)value, strlen(value) };
+
+	if ((st = header_input_sanitize(&n, &v)) != HTTP_OK)
+		return st;
+
+	return header_append(w, n, v);
 }
 
 int http_response_write(http_response *w, const void *data, size_t len)
 {
-	/* TODO(SPEC 5.3): append to the body, growing body_buf geometrically,
-	 * capped at HTTP_MAX_RESPONSE_BODY. */
-	(void)w;
-	(void)data;
-	(void)len;
-	return 0;
+	if (len == 0) return HTTP_OK;
+
+	int st = HTTP_OK;
+
+	if (len > HTTP_MAX_RESPONSE_BODY - w->body.len)
+	{
+		st = HTTP_ERR_TOO_LARGE;
+		goto fail;
+	}
+
+	size_t need = w->body.len + len;
+
+	if (need > w->body_cap)
+	{
+		size_t new_cap = w->body_cap ? w->body_cap : 4;
+		while (new_cap < need)
+			new_cap *= 2;
+
+		if (new_cap > HTTP_MAX_RESPONSE_BODY)
+			new_cap = HTTP_MAX_RESPONSE_BODY;
+
+		uint8_t *new_buf = realloc(w->body_buf, sizeof(uint8_t) * new_cap);
+		if (!new_buf)
+		{
+			st = HTTP_ERR_NOMEM;
+			goto fail;
+		}
+
+		w->body_buf = new_buf;
+		w->body_cap = new_cap;
+	}
+
+	memcpy(w->body_buf + w->body.len, data, len);
+	w->body.p = w->body_buf;
+	w->body.len += len;
+	return HTTP_OK;
+
+fail:
+	if (w->write_err == HTTP_OK)
+		w->write_err = st;
+	return st;
 }
+
+#define PRINTF_STACK_BUF 256
 
 int http_response_printf(http_response *w, const char *fmt, ...)
 {
-	/* TODO(SPEC 5.3): format with vsnprintf, then http_response_write. */
-	(void)w;
-	(void)fmt;
-	return 0;
+	char small[PRINTF_STACK_BUF];
+	char *buf = small;
+	va_list args, again;
+	int n, st;
+
+	// First pass: format into the stack buffer.
+	va_start(args, fmt);
+	va_copy(again, args);
+	n = vsnprintf(small, sizeof small, fmt, args);
+	va_end(args);
+
+	if (n < 0)
+	{
+		st = HTTP_ERR_INVALID;
+		goto fail;
+	}
+
+	// Check the cap before allocating, so an oversized call
+	// doesn't malloc up to 8 MiB only for write to reject it.
+	if ((size_t)n > HTTP_MAX_RESPONSE_BODY - w->body.len)
+	{
+		st = HTTP_ERR_TOO_LARGE;
+		goto fail;
+	}
+
+	// Second pass, only for long output
+	if ((size_t)n >= sizeof small)
+	{
+		buf = malloc((size_t)n + 1);
+		if (!buf)
+		{
+			st = HTTP_ERR_NOMEM;
+			goto fail;
+		}
+		vsnprintf(buf, (size_t)n + 1, fmt, again);
+	}
+	va_end(again);
+
+	// The NUL is not part of the body
+	st = http_response_write(w, buf, (size_t)n);
+
+	if (buf != small)
+		free(buf);
+	return st;
+
+fail:
+	va_end(again);
+	if (w->write_err == HTTP_OK)
+		w->write_err = st;
+	return st;
 }
 
 void http_error(http_response *w, int status, const char *msg)
 {
-	/* TODO(SPEC 5.3): discard the body, set status and
-	 * Content-Type: text/plain; charset=utf-8, write msg + "\n". */
-	(void)w;
-	(void)status;
-	(void)msg;
+	w->status = status;
+	w->write_err = HTTP_OK;
+	w->body.len = 0;
+	http_response_write(w, msg, strlen(msg));
+	http_response_write(w, "\n", 1);
+	http_response_set_header(w, "Content-Type", "text/plain; charset=utf-8");
 }

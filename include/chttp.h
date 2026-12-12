@@ -54,6 +54,7 @@ enum {
 	HTTP_ERR_UNSUPPORTED = -7,   /* https://, chunked encoding, ... */
 	HTTP_ERR_NOMEM       = -8,
 	HTTP_ERR_EXISTS      = -9,   /* duplicate route pattern */
+	HTTP_ERR_INVALID		 = -10
 };
 
 const char *http_strerror(int err);

@@ -274,7 +274,7 @@ the headers and the body in one buffered write.
   500 instead of a partial body.
 - **Header validation:** names must be HTTP tokens. Values must not
   contain CR, LF or NUL. Invalid input makes `set_header` and
-  `add_header` return 0, which prevents header injection.
+  `add_header` return a corresponding `HTTP_ERR_*`, which prevents header injection.
 - **`http_error`:** discards anything already written to the body, sets
   the status, sets `Content-Type: text/plain; charset=utf-8`, and writes
   `msg` followed by `\n`.

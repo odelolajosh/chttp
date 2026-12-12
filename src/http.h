@@ -108,18 +108,20 @@ http_parse_status http_response_parse(
 struct http_response {
 	int status;
 	http_headers headers;
-	uint8_t hdr_store[HTTP_RESPONSE_HDR_BYTES];
-	size_t hdr_used;
-
 	http_slice body;
+
+	int write_err;
+	uint8_t header_store[HTTP_RESPONSE_HDR_BYTES];
+	size_t header_used;
 	uint8_t *body_buf;
 	size_t body_cap;
+	int omit_body;
 };
 
 /* set_status and set_header are declared in chttp.h. */
 http_response *http_response_new(void);
-void http_response_free(http_response *res);
-void http_response_reset(http_response *res);
+void http_response_free(http_response *w);
+void http_response_reset(http_response *w);
 int http_response_set_body(http_response *res, const uint8_t *message, size_t len);
 int http_response_send(http_response *res, int fd);
 
