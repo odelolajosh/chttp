@@ -34,18 +34,10 @@ $(BUILD)/obj:
 
 # ---- Examples (programs using the public API) --------------------------------
 
-examples: $(BUILD)/example_server $(BUILD)/example_client
+examples: $(BUILD)/example_server $(BUILD)/example_client $(BUILD)/example_hello
 
 $(BUILD)/example_%: examples/%.c include/chttp.h $(LIB)
 	$(CC) $(EXAMPLE_CPPFLAGS) $(CFLAGS) -o $@ $< $(LIB)
-
-# ---- Legacy programs (to be folded into the library, SPEC.md 7 step 5/8) -----
-
-client: client.c $(SRC) $(HDRS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $(SRC) client.c
-
-server: server.c $(SRC) $(HDRS)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $(SRC) server.c
 
 # ---- Tests -------------------------------------------------------------------
 
