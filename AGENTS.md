@@ -1,4 +1,4 @@
-# AGENT.md
+# AGENTS.md
 
 ## This is a hobby project
 
