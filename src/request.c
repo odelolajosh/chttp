@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "http_internal.h"
+#include "http.h"
 
 http_parsed_request *http_request_new(void)
 {
@@ -22,5 +22,6 @@ void http_request_reset(http_parsed_request *req)
 
 void http_request_free(http_parsed_request *req)
 {
+	if (!req) return;
 	free(req);
 }

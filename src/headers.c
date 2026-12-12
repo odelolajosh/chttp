@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include <errno.h>
+#include "http.h"
 #include "http_internal.h"
 
 /* ---- Public API (chttp.h) ---------------------------------------------- */
@@ -32,4 +33,20 @@ const http_slice *http_header_get(const http_headers *h, const char *name)
 {
 	size_t it = 0;
 	return http_header_next(h, name, &it);
+}
+
+int http_header_remove(http_headers *h, const char *name)
+{
+	size_t w, r;
+
+	for (r = 0, w = 0; r < h->count; r++)
+	{
+		http_header item = h->items[r];
+		if (!http_slice_eq_str_ci(item.name, name))
+			h->items[w++] = item;
+	}
+
+	h->count = w;
+	// return 1 if a removal happened
+	return w != r;
 }

@@ -7,16 +7,12 @@
 
 // Headers
 http_parse_status http_header_add(http_headers *h, http_slice name, http_slice value);
+int http_header_remove(http_headers *h, const char *name);
 
 // Enums
 http_method http_method_from_slice(http_slice s);
 http_method http_method_make(const uint8_t *buf, size_t buflen, size_t off, size_t len);
 const char *http_status_reason(http_status s);
-
-// Parser (tests/test_parser.c specifies the exact behavior)
-//
-// Layer 1 functions take one complete line WITHOUT its CRLF. On a
-// non-OK return, their outputs are unspecified.
 
 /* Read position over a complete message head: [p, end). */
 typedef struct {
@@ -60,5 +56,17 @@ int ascii_tolower(int c);
 
 // Slices
 int http_slice_make(http_slice *out, const uint8_t *buf, size_t buflen, size_t off, size_t len);
+http_slice http_slice_from_str(const char *s);
+char *http_slice_to_str(const http_slice s);
+int split_at(http_slice s, uint8_t ch, http_slice *before, http_slice *after);
+int split_at_last(http_slice s, uint8_t ch, http_slice *before, http_slice *after);
+int http_slice_find_index(http_slice s, char ch);
+
+// RFC helpers
+int is_ows(uint8_t c);
+http_slice trim_ows(http_slice s);
+int is_token(http_slice s);
+int is_field_value(http_slice s);
+int is_target(http_slice s);
 
 #endif

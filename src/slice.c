@@ -50,6 +50,23 @@ int http_slice_make(http_slice *out, const uint8_t *buf, size_t buflen, size_t o
 	return 1;
 }
 
+http_slice http_slice_from_str(const char *s)
+{
+	return (http_slice) { (const uint8_t *)s, strlen(s) };
+}
+
+char *http_slice_to_str(const http_slice s)
+{
+	if (s.len == 0) return NULL;
+
+	char *out = malloc(sizeof(char) * (s.len + 1));
+	if (!out) return NULL;
+
+	memcpy(out, s.p, s.len);
+	out[s.len] = '\0';
+	return out;
+}
+
 /* ---- Public API (chttp.h) ---------------------------------------------- */
 
 int http_slice_eq_str(http_slice s, const char *lit)
@@ -82,4 +99,56 @@ char *http_slice_dup(http_slice s)
 
 	str[s.len] = '\0';
 	return str;
+}
+
+int http_slice_find_index(http_slice s, char ch)
+{
+	for (size_t i = 0; i < s.len; i++)
+	{
+		if (s.p[i] == ch)
+			return i;
+	}
+
+	return -1;
+}
+
+int split_at(http_slice s, uint8_t ch, http_slice *before, http_slice *after)
+{
+	size_t i;
+
+	for (i = 0; i < s.len; i++)
+	{
+		if (s.p[i] == ch)
+		{
+			*before = (http_slice) { s.p, i };
+			*after = (http_slice) { s.p + i + 1, s.len - i - 1 };
+			return 1;
+		}
+	}
+
+	return 0;
+}
+
+int split_at_last(http_slice s, uint8_t ch, http_slice *before, http_slice *after)
+{
+	size_t i, j;
+	int found = 0;
+
+	for (i = 0, j = 0; i < s.len; i++)
+	{
+		if (s.p[i] == ch)
+		{
+			j = i;
+			found = 1;
+		}
+	}
+
+	if (found)
+	{
+		*before = (http_slice) { s.p, j };
+		*after = (http_slice) { s.p + j + 1, s.len - j - 1 };
+		return 1;
+	}
+
+	return 0;
 }
