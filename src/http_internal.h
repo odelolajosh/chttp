@@ -85,4 +85,15 @@ int is_token(http_slice s);
 int is_field_value(http_slice s);
 int is_target(http_slice s);
 
+// mux definitions
+typedef struct http_mux_route {
+	char *method;
+	char *path;
+	int subtree;
+	http_handler_fn fn;
+	void *ctx;
+} http_mux_route;
+
+int http_mux_match(const http_mux *m, http_slice method, http_slice path, const http_mux_route **out, char *allow, size_t allow_size);
+
 #endif

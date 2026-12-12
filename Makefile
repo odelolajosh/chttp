@@ -13,7 +13,7 @@ BUILD := build
 OBJ := $(SRC:src/%.c=$(BUILD)/obj/%.o)
 LIB := $(BUILD)/libchttp.a
 
-TESTS := test_http test_parser test_slice test_headers test_request test_response
+TESTS := test_http test_parser test_slice test_headers test_request test_response test_mux
 
 .PHONY: all lib examples test clean
 
@@ -73,6 +73,9 @@ test_request: tests/test_request.c tests/test.h $(SRC) $(HDRS)
 
 test_response: tests/test_response.c tests/test.h $(SRC) $(HDRS)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $(SRC) tests/test_response.c
+
+test_mux: tests/test_mux.c tests/test.h $(SRC) $(HDRS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $(SRC) tests/test_mux.c
 
 clean:
 	rm -rf $(BUILD) server client test_* *.dSYM

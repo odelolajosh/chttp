@@ -46,6 +46,7 @@ const char *http_status_reason(http_status s)
 	case HTTP_STATUS_HEADERS_TOO_LARGE:     return "Request Header Fields Too Large";
 	case HTTP_STATUS_INTERNAL_ERROR:        return "Internal Server Error";
 	case HTTP_STATUS_NOT_IMPLEMENTED:       return "Not Implemented";
+	case HTTP_STATUS_METHOD_NOT_ALLOWED:		return "Method Not Allowed";
 	case HTTP_STATUS_VERSION_NOT_SUPPORTED: return "HTTP Version Not Supported";
 	}
 	return "Unknown";
