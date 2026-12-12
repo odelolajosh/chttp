@@ -5,6 +5,22 @@
 #include <stdint.h>
 #include "http.h"
 
+// io
+#define HTTP_WRITER_BUF_SIZE (1 << 10)
+
+typedef struct http_writer {
+	int fd;
+	int failed;
+	size_t used;
+	uint8_t buf[HTTP_WRITER_BUF_SIZE];
+} http_writer;
+
+void http_writer_init(http_writer *w, int fd);
+int http_write_all(int fd, const uint8_t *p, size_t len);
+int http_writer_flush(http_writer *w);
+void http_writer_put(http_writer *w, const void *src, size_t n);
+void http_writer_puts(http_writer *w, const char *src);
+
 // Headers
 http_parse_status http_header_add(http_headers *h, http_slice name, http_slice value);
 int http_header_remove(http_headers *h, const char *name);
